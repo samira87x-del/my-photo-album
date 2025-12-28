@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мой Безлимитный Архив</title>
+    <style>
+        body { background-color: #000; color: #fff; font-family: sans-serif; margin: 0; padding: 20px; }
+        h1 { text-align: center; color: #fff; font-weight: 300; margin-bottom: 30px; }
+        
+        /* ГЛАВНЫЕ АЛЬБОМЫ */
+        .albums-container { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
+        .album-card { 
+            width: 200px; height: 200px; background: #111; border: 1px solid #333; 
+            border-radius: 15px; display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; cursor: pointer; transition: 0.3s; 
+        }
+        .album-card:hover { border-color: #007bff; background: #1a1a1a; }
+        .album-title { margin-top: 10px; font-size: 18px; }
+
+        /* ОКНО ГАЛЕРЕИ */
+        #gallery-view { display: none; max-width: 1200px; margin: 0 auto; }
+        .header { 
+            display: flex; justify-content: space-between; align-items: center; 
+            padding: 15px 0; border-bottom: 1px solid #222; margin-bottom: 20px;
+        }
+        .btn-back { background: #333; color: #fff; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; }
+
+        /* СЕТКА 50 ФОТО */
+        .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+        .slot { 
+            width: 100%; height: 160px; background: #0a0a0a; border: 1px solid #222; 
+            border-radius: 8px; position: relative; cursor: pointer; overflow: hidden; 
+            display: flex; align-items: center; justify-content: center;
+        }
+        .slot:hover { border-color: #007bff; }
+        .img-preview { width: 100%; height: 100%; object-fit: cover; }
+        .slot-num { position: absolute; top: 5px; left: 5px; font-size: 11px; color: #444; }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="albums-view">
+        <h1>МОИ АЛЬБОМЫ</h1>
+        <div class="albums-container">
+            <div class="album-card" onclick="openAlbum('cakes', 'Мои тортики')"><span>🎂</span><div class="album-title">Мои тортики</div></div>
+            <div class="album-card" onclick="openAlbum('mom', 'Мама')"><span>👩‍❤️‍👩</span><div class="album-title">Мама</div></div>
+            <div class="album-card" onclick="openAlbum('sherzod', 'Шерзод')"><span>😎</span><div class="album-title">Шерзод</div></div>
+            <div class="album-card" onclick="openAlbum('miraziz', 'Миразиз')"><span>👶</span><div class="album-title">Миразиз</div></div>
+        </div>
+    </div>
+
+    <div id="gallery-view">
+        <div class="header">
+            <button class="btn-back" onclick="goBack()">← Назад</button>
+            <h2 id="album-title-display"></h2>
+            <div style="width: 70px;"></div>
+        </div>
+        <div class="photo-grid" id="photo-grid"></div>
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*">
+
+    <script>
+        let db;
+        let currentAlbumId = "";
+        let currentSlotIdx = -1;
+
+        // 1. Инициализация БАЗЫ ДАННЫХ (Безлимитная память)
+        const request = indexedDB.open("PhotoArchiveDB", 1);
+        request.onupgradeneeded = (e) => {
+            db = e.target.result;
+            db.createObjectStore("photos", { keyPath: "id" });
+        };
+        request.onsuccess = (e) => { db = e.target.result; };
+
+        function openAlbum(id, title) {
+            currentAlbumId = id;
+            document.getElementById('albums-view').style.display = 'none';
+            document.getElementById('gallery-view').style.display = 'block';
+            document.getElementById('album-title-display').innerText = title;
+            renderGrid();
+        }
+
+        function goBack() {
+            document.getElementById('gallery-view').style.display = 'none';
+            document.getElementById('albums-view').style.display = 'block';
+        }
+
+        // 2. Отрисовка сетки
+        async function renderGrid() {
+            const grid = document.getElementById('photo-grid');
+            grid.innerHTML = '';
+
+            for (let i = 1; i <= 50; i++) {
+                const slot = document.createElement('div');
+                slot.className = 'slot';
+                slot.onclick = () => { currentSlotIdx = i; document.getElementById('fileInput').click(); };
+                
+                // Получаем фото из БД
+                const photoData = await getPhotoFromDB(`${currentAlbumId}_${i}`);
+                if (photoData) {
+                    slot.innerHTML = `<img src="${photoData.src}" class="img-preview">`;
+                } else {
+                    slot.innerHTML = `<span class="slot-num">${i}</span>`;
+                }
+                grid.appendChild(slot);
+            }
+        }
+
+        // 3. Сохранение фото
+        document.getElementById('fileInput').onchange = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const base64 = event.target.result;
+                savePhotoToDB(`${currentAlbumId}_${currentSlotIdx}`, base64);
+            };
+            reader.readAsDataURL(file);
+        };
+
+        function savePhotoToDB(id, src) {
+            const transaction = db.transaction(["photos"], "readwrite");
+            const store = transaction.objectStore("photos");
+            store.put({ id: id, src: src });
+            transaction.oncomplete = () => { renderGrid(); };
+        }
+
+        function getPhotoFromDB(id) {
+            return new Promise((resolve) => {
+                const transaction = db.transaction(["photos"], "readonly");
+                const store = transaction.objectStore("photos");
+                const request = store.get(id);
+                request.onsuccess = () => { resolve(request.result); };
+            });
+        }
+    </script>
+</body>
+</html>
